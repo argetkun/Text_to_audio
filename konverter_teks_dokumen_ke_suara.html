@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="id" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SuaraTeks — Konverter Teks & Dokumen ke Suara</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- PDF.js untuk ekstraksi teks dari file PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+    </script>
+
+    <!-- Mammoth.js untuk ekstraksi teks dari file DOCX -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        /* Kustomisasi scrollbar yang halus */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #475569;
+        }
+        /* Animasi sorotan kalimat aktif */
+        .sentence-active {
+            background-color: rgba(79, 70, 229, 0.16);
+            color: #312e81;
+            border-radius: 6px;
+            padding: 2px 4px;
+            margin: 0 -2px;
+            transition: all 0.25s ease;
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.22);
+        }
+        .dark .sentence-active {
+            background-color: rgba(99, 102, 241, 0.3);
+            color: #e0e7ff;
+            box-shadow: 0 0 0 2px rgba(129, 140, 248, 0.3);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200 font-sans antialiased">
+
+    <!-- Header / Navigasi -->
+    <header class="sticky top-0 z-30 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-500 flex items-center justify-center text-white shadow-md shadow-indigo-500/20">
+                    <i data-lucide="audio-lines" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight leading-none">SuaraTeks</h1>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Konverter Teks & Dokumen ke Suara</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    100% Lokal di Browser
+                </span>
+                <button id="themeToggle" type="button" aria-label="Ganti Tema" class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors">
+                    <i data-lucide="moon" class="w-5 h-5 block dark:hidden"></i>
+                    <i data-lucide="sun" class="w-5 h-5 hidden dark:block"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Notifikasi Toast (Pengganti alert) -->
+    <div id="toastContainer" class="fixed top-20 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Konten Utama -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+        
+        <!-- Peringatan Browser tidak mendukung Web Speech API -->
+        <div id="browserWarning" class="hidden mb-6 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 flex items-start gap-3">
+            <i data-lucide="alert-triangle" class="w-5 h-5 shrink-0 mt-0.5"></i>
+            <div>
+                <h3 class="font-semibold text-sm">Browser Tidak Mendukung Web Speech API</h3>
+                <p class="text-xs mt-1">Fitur suara mungkin tidak berfungsi. Silakan gunakan Google Chrome, Microsoft Edge, atau Safari versi terbaru.</p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            <!-- Kolom Kiri: Input & Live Highlight -->
+            <div class="lg:col-span-8 flex flex-col gap-6">
+                
+                <!-- Kartu Input Utama -->
+                <section class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <!-- Tab Header -->
+                    <div class="flex border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-1.5 gap-1.5">
+                        <button id="tabPaste" type="button" class="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm">
+                            <i data-lucide="file-text" class="w-4 h-4"></i>
+                            <span>Tempel Teks</span>
+                        </button>
+                        <button id="tabUpload" type="button" class="flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-800/60">
+                            <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+                            <span>Unggah Dokumen</span>
+                        </button>
+                    </div>
+
+                    <!-- Isi Tab: Tempel Teks -->
+                    <div id="panelPaste" class="p-4 sm:p-6">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <label for="mainTextarea" class="text-sm font-medium text-slate-700 dark:text-slate-300">
+                                Masukkan atau tempel teks yang ingin dibacakan:
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <button id="btnSample" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 dark:text-indigo-300 transition-colors">
+                                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                                    Contoh Teks
+                                </button>
+                                <button id="btnClear" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 dark:bg-slate-800 dark:hover:bg-rose-950/50 dark:text-slate-300 dark:hover:text-rose-300 transition-colors">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                    Bersihkan
+                                </button>
+                            </div>
+                        </div>
+
+                        <textarea 
+                            id="mainTextarea" 
+                            rows="10" 
+                            placeholder="Ketik atau tempel artikel, cerita, atau catatan Anda di sini..."
+                            class="w-full p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-y leading-relaxed text-sm sm:text-base transition-all"
+                        ></textarea>
+                    </div>
+
+                    <!-- Isi Tab: Unggah Dokumen -->
+                    <div id="panelUpload" class="hidden p-4 sm:p-6">
+                        <div 
+                            id="dropZone" 
+                            class="relative border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-400 rounded-2xl p-8 text-center transition-all cursor-pointer bg-slate-50/70 dark:bg-slate-950/50"
+                        >
+                            <input id="fileInput" type="file" accept=".pdf,.docx,.txt" class="hidden">
+                            
+                            <div id="uploadPrompt" class="flex flex-col items-center gap-3">
+                                <div class="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                                    <i data-lucide="file-up" class="w-7 h-7"></i>
+                                </div>
+                                <div>
+                                    <p class="text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100">
+                                        Seret & lepas file Anda di sini
+                                    </p>
+                                    <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+                                        Mendukung format PDF (.pdf), Word (.docx), dan Teks (.txt)
+                                    </p>
+                                </div>
+                                <button id="btnSelectFile" type="button" class="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-colors">
+                                    <i data-lucide="folder-open" class="w-4 h-4"></i>
+                                    Pilih File Dokumen
+                                </button>
+                            </div>
+
+                            <!-- Indikator Loading saat ekstraksi -->
+                            <div id="uploadLoading" class="hidden flex-col items-center gap-3 py-2">
+                                <div class="w-10 h-10 border-4 border-indigo-200 dark:border-indigo-900 border-t-indigo-600 dark:border-t-indigo-400 rounded-full animate-spin"></div>
+                                <p id="loadingText" class="text-sm font-medium text-indigo-700 dark:text-indigo-300">Mengekstrak teks dari dokumen...</p>
+                            </div>
+                        </div>
+
+                        <!-- Info File yang berhasil dimuat -->
+                        <div id="fileInfoBar" class="hidden mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <i data-lucide="file-check-2" class="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0"></i>
+                                <div class="truncate">
+                                    <p id="fileName" class="text-sm font-medium text-emerald-900 dark:text-emerald-200 truncate"></p>
+                                    <p id="fileMeta" class="text-xs text-emerald-700 dark:text-emerald-400"></p>
+                                </div>
+                            </div>
+                            <button id="btnRemoveFile" type="button" class="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-900/60 transition-colors" title="Hapus file">
+                                <i data-lucide="x" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <!-- Textarea pratinjau hasil ekstraksi -->
+                        <div class="mt-4">
+                            <div class="flex items-center justify-between mb-2">
+                                <label for="docPreviewTextarea" class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Pratinjau & Edit Teks Dokumen
+                                </label>
+                                <button id="btnCopyToMain" type="button" class="text-xs font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 hover:underline hidden">
+                                    Pindahkan ke tab Tempel Teks
+                                </button>
+                            </div>
+                            <textarea 
+                                id="docPreviewTextarea" 
+                                rows="7" 
+                                placeholder="Teks hasil ekstraksi dari PDF, Word, atau TXT akan muncul di sini dan dapat Anda edit sebelum dibacakan..."
+                                class="w-full p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-y leading-relaxed text-sm transition-all"
+                            ></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Footer Statistik Teks -->
+                    <div class="px-4 sm:px-6 py-3 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+                        <div class="flex flex-wrap items-center gap-4">
+                            <span class="inline-flex items-center gap-1.5">
+                                <i data-lucide="align-left" class="w-4 h-4 text-slate-400"></i>
+                                <strong id="wordCount" class="text-slate-900 dark:text-slate-100 font-semibold">0</strong> kata
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <i data-lucide="type" class="w-4 h-4 text-slate-400"></i>
+                                <strong id="charCount" class="text-slate-900 dark:text-slate-100 font-semibold">0</strong> karakter
+                            </span>
+                        </div>
+                        <div class="inline-flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-medium">
+                            <i data-lucide="clock" class="w-4 h-4"></i>
+                            <span>Estimasi durasi: <strong id="estDuration">0 dtk</strong></span>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Kartu Sorotan Teks Langsung (Live Highlight) -->
+                <section id="highlightCard" class="hidden bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-indigo-200 dark:border-indigo-900/60 overflow-hidden">
+                    <div class="px-4 sm:px-6 py-3 bg-indigo-50/70 dark:bg-indigo-950/30 border-b border-indigo-100 dark:border-indigo-900/50 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-indigo-600 dark:bg-indigo-400 animate-ping"></span>
+                            <h2 class="text-sm font-semibold text-indigo-900 dark:text-indigo-200">Tampilan Bacaan Langsung (Live Highlight)</h2>
+                        </div>
+                        <span id="chunkIndicator" class="text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-white dark:bg-slate-800 px-2.5 py-1 rounded-full border border-indigo-200 dark:border-indigo-800">
+                            Kalimat 0 dari 0
+                        </span>
+                    </div>
+                    <div id="highlightContent" class="p-4 sm:p-6 max-h-80 overflow-y-auto text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300">
+                        <!-- Kalimat yang dipecah akan dirender di sini -->
+                    </div>
+                </section>
+
+            </div>
+
+            <!-- Kolom Kanan: Pemutar & Pengaturan Suara -->
+            <div class="lg:col-span-4 flex flex-col gap-6 lg:sticky lg:top-24">
+                
+                <!-- Kartu Pemutar Utama -->
+                <section class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 sm:p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                            <i data-lucide="play-circle" class="w-5 h-5 text-indigo-600 dark:text-indigo-400"></i>
+                            Pemutar Audio
+                        </h2>
+                        <span id="statusBadge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            Siap
+                        </span>
+                    </div>
+
+                    <!-- Progress Bar & Indikator Kalimat -->
+                    <div class="mb-5">
+                        <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1.5">
+                            <span id="sentenceProgressText">Siap dibacakan</span>
+                            <span id="progressPercent" class="font-semibold text-indigo-600 dark:text-indigo-400">0%</span>
+                        </div>
+                        <div class="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div id="progressBar" class="h-full bg-gradient-to-r from-indigo-600 to-blue-500 rounded-full transition-all duration-300 w-0"></div>
+                        </div>
+                    </div>
+
+                    <!-- Tombol Kontrol -->
+                    <div class="grid grid-cols-3 gap-2.5">
+                        <button id="btnPlay" type="button" class="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-semibold text-xs shadow-sm shadow-indigo-500/20 transition-all">
+                            <i data-lucide="play" class="w-5 h-5 fill-current"></i>
+                            <span id="labelPlay">Putar</span>
+                        </button>
+                        <button id="btnPause" type="button" disabled class="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 dark:text-amber-300 font-semibold text-xs border border-amber-200 dark:border-amber-800/60 disabled:opacity-40 disabled:cursor-not-allowed transition-all">
+                            <i data-lucide="pause" class="w-5 h-5"></i>
+                            <span>Jeda</span>
+                        </button>
+                        <button id="btnStop" type="button" disabled class="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 font-semibold text-xs border border-rose-200 dark:border-rose-800/60 disabled:opacity-40 disabled:cursor-not-allowed transition-all">
+                            <i data-lucide="square" class="w-5 h-5"></i>
+                            <span>Berhenti</span>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- Kartu Pengaturan Suara -->
+                <section class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 p-5 sm:p-6 space-y-5">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                            <i data-lucide="sliders" class="w-5 h-5 text-indigo-600 dark:text-indigo-400"></i>
+                            Pengaturan Suara
+                        </h2>
+                        <button id="btnResetSettings" type="button" class="text-xs font-medium text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 transition-colors">
+                            Reset
+                        </button>
+                    </div>
+
+                    <!-- Pemilih Suara (Voice Selector) -->
+                    <div>
+                        <label for="voiceSelect" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                            Pilih Suara (Voice)
+                        </label>
+                        <div class="relative">
+                            <select id="voiceSelect" class="w-full appearance-none pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all">
+                                <option value="">Memuat daftar suara...</option>
+                            </select>
+                            <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2"></i>
+                        </div>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                            Suara Bahasa Indonesia (id-ID) diutamakan di urutan teratas.
+                        </p>
+                    </div>
+
+                    <!-- Slider Kecepatan (Rate) -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="rateSlider" class="text-sm font-medium text-slate-700 dark:text-slate-300">Kecepatan Baca (Rate)</label>
+                            <span id="rateValue" class="text-xs font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">1.0x</span>
+                        </div>
+                        <input id="rateSlider" type="range" min="0.5" max="2.0" step="0.1" value="1.0" class="w-full accent-indigo-600 cursor-pointer h-2 bg-slate-200 dark:bg-slate-700 rounded-lg">
+                        <div class="flex justify-between text-[11px] text-slate-400 mt-1">
+                            <span>0.5x (Lambat)</span>
+                            <span>1.0x</span>
+                            <span>2.0x (Cepat)</span>
+                        </div>
+                    </div>
+
+                    <!-- Slider Nada (Pitch) -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="pitchSlider" class="text-sm font-medium text-slate-700 dark:text-slate-300">Nada Suara (Pitch)</label>
+                            <span id="pitchValue" class="text-xs font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">1.0</span>
+                        </div>
+                        <input id="pitchSlider" type="range" min="0.5" max="2.0" step="0.1" value="1.0" class="w-full accent-indigo-600 cursor-pointer h-2 bg-slate-200 dark:bg-slate-700 rounded-lg">
+                        <div class="flex justify-between text-[11px] text-slate-400 mt-1">
+                            <span>0.5 (Rendah)</span>
+                            <span>1.0</span>
+                            <span>2.0 (Tinggi)</span>
+                        </div>
+                    </div>
+
+                    <!-- Slider Volume -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="volumeSlider" class="text-sm font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                                <i data-lucide="volume-2" class="w-4 h-4 text-slate-400"></i>
+                                Volume
+                            </label>
+                            <span id="volumeValue" class="text-xs font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">100%</span>
+                        </div>
+                        <input id="volumeSlider" type="range" min="0" max="1" step="0.05" value="1" class="w-full accent-indigo-600 cursor-pointer h-2 bg-slate-200 dark:bg-slate-700 rounded-lg">
+                    </div>
+                </section>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="mt-auto border-t border-slate-200 dark:border-slate-800 py-5 text-center text-xs text-slate-500 dark:text-slate-400">
+        <p>SuaraTeks — Dibangun dengan Web Speech API, PDF.js, dan Mammoth.js. Semua proses berjalan lokal di browser Anda.</p>
+    </footer>
+
+    <script>
+        // Inisialisasi ikon Lucide
+        lucide.createIcons();
+
+        // === REFERENSI ELEMEN DOM ===
+        const themeToggle = document.getElementById('themeToggle');
+        const browserWarning = document.getElementById('browserWarning');
+        const toastContainer = document.getElementById('toastContainer');
+
+        // Tabs
+        const tabPaste = document.getElementById('tabPaste');
+        const tabUpload = document.getElementById('tabUpload');
+        const panelPaste = document.getElementById('panelPaste');
+        const panelUpload = document.getElementById('panelUpload');
+
+        // Input Teks & Dokumen
+        const mainTextarea = document.getElementById('mainTextarea');
+        const docPreviewTextarea = document.getElementById('docPreviewTextarea');
+        const btnSample = document.getElementById('btnSample');
+        const btnClear = document.getElementById('btnClear');
+        const btnCopyToMain = document.getElementById('btnCopyToMain');
+
+        // Upload
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const btnSelectFile = document.getElementById('btnSelectFile');
+        const uploadPrompt = document.getElementById('uploadPrompt');
+        const uploadLoading = document.getElementById('uploadLoading');
+        const loadingText = document.getElementById('loadingText');
+        const fileInfoBar = document.getElementById('fileInfoBar');
+        const fileNameEl = document.getElementById('fileName');
+        const fileMetaEl = document.getElementById('fileMeta');
+        const btnRemoveFile = document.getElementById('btnRemoveFile');
+
+        // Statistik
+        const wordCountEl = document.getElementById('wordCount');
+        const charCountEl = document.getElementById('charCount');
+        const estDurationEl = document.getElementById('estDuration');
+
+        // Live Highlight
+        const highlightCard = document.getElementById('highlightCard');
+        const highlightContent = document.getElementById('highlightContent');
+        const chunkIndicator = document.getElementById('chunkIndicator');
+
+        // Pemutar & Pengaturan
+        const statusBadge = document.getElementById('statusBadge');
+        const sentenceProgressText = document.getElementById('sentenceProgressText');
+        const progressBar = document.getElementById('progressBar');
+        const progressPercent = document.getElementById('progressPercent');
+        const btnPlay = document.getElementById('btnPlay');
+        const labelPlay = document.getElementById('labelPlay');
+        const btnPause = document.getElementById('btnPause');
+        const btnStop = document.getElementById('btnStop');
+
+        const voiceSelect = document.getElementById('voiceSelect');
+        const rateSlider = document.getElementById('rateSlider');
+        const rateValue = document.getElementById('rateValue');
+        const pitchSlider = document.getElementById('pitchSlider');
+        const pitchValue = document.getElementById('pitchValue');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const volumeValue = document.getElementById('volumeValue');
+        const btnResetSettings = document.getElementById('btnResetSettings');
+
+        // === STATE APLIKASI ===
+        let activeTab = 'paste'; // 'paste' | 'upload'
+        let voices = [];
+        const synth = window.speechSynthesis;
+        let chunks = [];
+        let currentChunkIndex = 0;
+        let isSpeaking = false;
+        let isPaused = false;
+        let stopRequested = false;
+
+        // Cek dukungan Web Speech API
+        if (!('speechSynthesis' in window)) {
+            browserWarning.classList.remove('hidden');
+        }
+
+        // === FUNGSI NOTIFIKASI TOAST (Pengganti alert) ===
+        function showToast(message, type = 'info') {
+            const colors = {
+                info: 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900',
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                warning: 'bg-amber-500 text-white'
+            };
+            const icons = {
+                info: 'info',
+                success: 'check-circle-2',
+                error: 'alert-circle',
+                warning: 'alert-triangle'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-sm font-medium transform transition-all duration-300 translate-x-4 opacity-0 ${colors[type]}`;
+            toast.innerHTML = `<i data-lucide="${icons[type]}" class="w-4 h-4 shrink-0"></i><span>${message}</span>`;
+            toastContainer.appendChild(toast);
+            lucide.createIcons();
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-x-4', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-x-4', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // === MANAJEMEN TEMA (TERANG / GELAP) ===
+        if (localStorage.getItem('suarateks-theme') === 'dark') {
+            document.documentElement.classList.add('dark');
+        }
+
+        themeToggle.addEventListener('click', () => {
+            document.documentElement.classList.toggle('dark');
+            const isDark = document.documentElement.classList.contains('dark');
+            localStorage.setItem('suarateks-theme', isDark ? 'dark' : 'light');
+        });
+
+        // === MANAJEMEN TAB ===
+        function switchTab(tab) {
+            activeTab = tab;
+            if (tab === 'paste') {
+                panelPaste.classList.remove('hidden');
+                panelUpload.classList.add('hidden');
+                tabPaste.className = 'flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm';
+                tabUpload.className = 'flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-800/60';
+            } else {
+                panelUpload.classList.remove('hidden');
+                panelPaste.classList.add('hidden');
+                tabUpload.className = 'flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm';
+                tabPaste.className = 'flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-800/60';
+            }
+            updateStats();
+        }
+
+        tabPaste.addEventListener('click', () => switchTab('paste'));
+        tabUpload.addEventListener('click', () => switchTab('upload'));
+
+        // Mendapatkan teks aktif sesuai tab
+        function getActiveText() {
+            return (activeTab === 'paste' ? mainTextarea.value : docPreviewTextarea.value).trim();
+        }
+
+        // === STATISTIK & ESTIMASI DURASI ===
+        function updateStats() {
+            const text = getActiveText();
+            const chars = text.length;
+            const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+
+            wordCountEl.textContent = words.toLocaleString('id-ID');
+            charCountEl.textContent = chars.toLocaleString('id-ID');
+
+            // Estimasi kecepatan baca normal Bahasa Indonesia ~150 kata/menit
+            const rate = parseFloat(rateSlider.value) || 1.0;
+            const wordsPerSecond = (150 / 60) * rate;
+            const totalSeconds = Math.round(words / wordsPerSecond);
+
+            if (totalSeconds === 0) {
+                estDurationEl.textContent = '0 dtk';
+            } else if (totalSeconds < 60) {
+                estDurationEl.textContent = `${totalSeconds} dtk`;
+            } else {
+                const mins = Math.floor(totalSeconds / 60);
+                const secs = totalSeconds % 60;
+                estDurationEl.textContent = secs > 0 ? `${mins} mnt ${secs} dtk` : `${mins} mnt`;
+            }
+        }
+
+        mainTextarea.addEventListener('input', updateStats);
+        docPreviewTextarea.addEventListener('input', updateStats);
+
+        // Tombol Contoh Teks & Bersihkan
+        btnSample.addEventListener('click', () => {
+            mainTextarea.value = `Selamat datang di SuaraTeks! Ini adalah contoh teks dalam Bahasa Indonesia untuk mencoba fitur pengubah teks menjadi suara secara langsung di browser Anda.\n\nDengan aplikasi ini, Anda dapat menempelkan artikel panjang, cerita, atau mengunggah dokumen PDF, Word, dan TXT. Sistem akan memecah teks menjadi beberapa kalimat agar proses pembacaan berjalan lancar tanpa terhenti di tengah jalan.\n\nSilakan atur kecepatan baca, nada suara, dan volume sesuai kenyamanan Anda. Selamat mendengarkan!`;
+            updateStats();
+            showToast('Contoh teks berhasil dimuat.', 'success');
+        });
+
+        btnClear.addEventListener('click', () => {
+            stopSpeech();
+            mainTextarea.value = '';
+            updateStats();
+            showToast('Teks berhasil dibersihkan.', 'info');
+        });
+
+        btnCopyToMain.addEventListener('click', () => {
+            mainTextarea.value = docPreviewTextarea.value;
+            switchTab('paste');
+            showToast('Teks dipindahkan ke tab Tempel Teks.', 'success');
+        });
+
+        // === MEMUAT DAFTAR SUARA (VOICES) ===
+        function populateVoices() {
+            if (!synth) return;
+            voices = synth.getVoices();
+            if (voices.length === 0) return;
+
+            voiceSelect.innerHTML = '';
+
+            // Prioritaskan suara Bahasa Indonesia (id-ID) di urutan teratas
+            const idVoices = voices.filter(v => v.lang.toLowerCase().startsWith('id'));
+            const otherVoices = voices.filter(v => !v.lang.toLowerCase().startsWith('id'));
+
+            if (idVoices.length > 0) {
+                const idGroup = document.createElement('optgroup');
+                idGroup.label = 'Bahasa Indonesia (Direkomendasikan)';
+                idVoices.forEach(voice => {
+                    const opt = document.createElement('option');
+                    opt.value = voice.name;
+                    opt.textContent = `${voice.name} (${voice.lang})`;
+                    idGroup.appendChild(opt);
+                });
+                voiceSelect.appendChild(idGroup);
+            }
+
+            if (otherVoices.length > 0) {
+                const otherGroup = document.createElement('optgroup');
+                otherGroup.label = 'Bahasa Lainnya';
+                otherVoices.forEach(voice => {
+                    const opt = document.createElement('option');
+                    opt.value = voice.name;
+                    opt.textContent = `${voice.name} (${voice.lang})`;
+                    otherGroup.appendChild(opt);
+                });
+                voiceSelect.appendChild(otherGroup);
+            }
+
+            if (idVoices.length > 0) {
+                voiceSelect.value = idVoices[0].name;
+            }
+        }
+
+        populateVoices();
+        if (synth && synth.onvoiceschanged !== undefined) {
+            synth.onvoiceschanged = populateVoices;
+        }
+
+        // === SLIDER PENGATURAN ===
+        rateSlider.addEventListener('input', () => {
+            rateValue.textContent = `${parseFloat(rateSlider.value).toFixed(1)}x`;
+            updateStats();
+        });
+
+        pitchSlider.addEventListener('input', () => {
+            pitchValue.textContent = parseFloat(pitchSlider.value).toFixed(1);
+        });
+
+        volumeSlider.addEventListener('input', () => {
+            volumeValue.textContent = `${Math.round(parseFloat(volumeSlider.value) * 100)}%`;
+        });
+
+        btnResetSettings.addEventListener('click', () => {
+            rateSlider.value = 1.0;
+            pitchSlider.value = 1.0;
+            volumeSlider.value = 1.0;
+            rateValue.textContent = '1.0x';
+            pitchValue.textContent = '1.0';
+            volumeValue.textContent = '100%';
+            updateStats();
+            showToast('Pengaturan suara dikembalikan ke default.', 'info');
+        });
+
+        // === UPLOAD & EKSTRAKSI DOKUMEN (PDF, DOCX, TXT) ===
+        btnSelectFile.addEventListener('click', (e) => {
+            e.stopPropagation();
+            fileInput.click();
+        });
+
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.add('border-indigo-500', 'bg-indigo-50/50', 'dark:bg-indigo-950/30');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/50', 'dark:bg-indigo-950/30');
+            });
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            const files = e.dataTransfer.files;
+            if (files && files.length > 0) {
+                handleFile(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        btnRemoveFile.addEventListener('click', () => {
+            stopSpeech();
+            fileInput.value = '';
+            docPreviewTextarea.value = '';
+            fileInfoBar.classList.add('hidden');
+            btnCopyToMain.classList.add('hidden');
+            updateStats();
+        });
+
+        function setUploadLoading(loading, text = 'Mengekstrak teks dari dokumen...') {
+            if (loading) {
+                uploadPrompt.classList.add('hidden');
+                uploadLoading.classList.remove('hidden');
+                uploadLoading.classList.add('flex');
+                loadingText.textContent = text;
+            } else {
+                uploadPrompt.classList.remove('hidden');
+                uploadLoading.classList.add('hidden');
+                uploadLoading.classList.remove('flex');
+            }
+        }
+
+        function formatBytes(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+        }
+
+        async function handleFile(file) {
+            const ext = file.name.split('.').pop().toLowerCase();
+            if (!['pdf', 'docx', 'txt'].includes(ext)) {
+                showToast('Format file tidak didukung. Gunakan .pdf, .docx, atau .txt', 'error');
+                return;
+            }
+
+            stopSpeech();
+            setUploadLoading(true, `Memproses ${file.name}...`);
+
+            try {
+                let extractedText = '';
+
+                if (ext === 'txt') {
+                    extractedText = await file.text();
+                } else if (ext === 'pdf') {
+                    if (!window.pdfjsLib) throw new Error('Library PDF.js gagal dimuat.');
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    const pageTexts = [];
+
+                    for (let i = 1; i <= pdf.numPages; i++) {
+                        loadingText.textContent = `Membaca halaman ${i} dari ${pdf.numPages}...`;
+                        const page = await pdf.getPage(i);
+                        const content = await page.getTextContent();
+                        const strings = content.items.map(item => item.str);
+                        pageTexts.push(strings.join(' '));
+                    }
+                    extractedText = pageTexts.join('\n\n');
+                } else if (ext === 'docx') {
+                    if (!window.mammoth) throw new Error('Library Mammoth.js gagal dimuat.');
+                    const arrayBuffer = await file.arrayBuffer();
+                    const result = await mammoth.extractRawText({ arrayBuffer });
+                    extractedText = result.value;
+                }
+
+                extractedText = extractedText.replace(/\s+\n/g, '\n').trim();
+
+                if (!extractedText) {
+                    throw new Error('Tidak ada teks yang dapat diekstrak dari dokumen ini.');
+                }
+
+                docPreviewTextarea.value = extractedText;
+                fileNameEl.textContent = file.name;
+                fileMetaEl.textContent = `${ext.toUpperCase()} • ${formatBytes(file.size)}`;
+                fileInfoBar.classList.remove('hidden');
+                btnCopyToMain.classList.remove('hidden');
+
+                updateStats();
+                showToast(`Berhasil mengekstrak teks dari ${file.name}!`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast(err.message || 'Gagal membaca file dokumen.', 'error');
+            } finally {
+                setUploadLoading(false);
+            }
+        }
+
+        // === PEMECAHAN TEKS MENJADI KALIMAT (CHUNKING) ===
+        function splitTextIntoChunks(text) {
+            const paragraphs = text.split(/\n+/).map(p => p.trim()).filter(Boolean);
+            const result = [];
+
+            paragraphs.forEach(p => {
+                const sentences = p.match(/[^.!?]+[.!?]*/g) || [p];
+                sentences.forEach(s => {
+                    const clean = s.trim();
+                    if (!clean) return;
+                    // Pecah kalimat panjang (>200 karakter) agar Web Speech API tetap stabil di Chrome/Edge
+                    if (clean.length > 200) {
+                        const subParts = clean.match(/[^,;]+[,;]*/g) || [clean];
+                        subParts.forEach(sub => {
+                            const subClean = sub.trim();
+                            if (subClean) result.push(subClean);
+                        });
+                    } else {
+                        result.push(clean);
+                    }
+                });
+            });
+
+            return result;
+        }
+
+        // Render tampilan Live Highlight
+        function renderHighlightChunks() {
+            highlightContent.innerHTML = '';
+            chunks.forEach((chunk, index) => {
+                const span = document.createElement('span');
+                span.id = `chunk-${index}`;
+                span.className = 'inline cursor-pointer hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors';
+                span.textContent = chunk + ' ';
+                span.title = 'Klik untuk membaca dari kalimat ini';
+                span.addEventListener('click', () => {
+                    stopRequested = true;
+                    synth.cancel();
+                    currentChunkIndex = index;
+                    setTimeout(() => {
+                        stopRequested = false;
+                        speakCurrentChunk();
+                    }, 100);
+                });
+                highlightContent.appendChild(span);
+            });
+            highlightCard.classList.remove('hidden');
+        }
+
+        function updateHighlightUI(index) {
+            document.querySelectorAll('#highlightContent span').forEach(el => {
+                el.classList.remove('sentence-active');
+            });
+
+            const activeEl = document.getElementById(`chunk-${index}`);
+            if (activeEl) {
+                activeEl.classList.add('sentence-active');
+                activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+
+            const total = chunks.length || 1;
+            const pct = Math.min(100, Math.round(((index + 1) / total) * 100));
+            progressBar.style.width = `${pct}%`;
+            progressPercent.textContent = `${pct}%`;
+            chunkIndicator.textContent = `Kalimat ${index + 1} dari ${total}`;
+            sentenceProgressText.textContent = `Kalimat ${index + 1} dari ${total}`;
+        }
+
+        // === KONTROL TEXT-TO-SPEECH ===
+        function setPlayerState(state) {
+            if (state === 'playing') {
+                isSpeaking = true;
+                isPaused = false;
+                statusBadge.textContent = 'Membaca...';
+                statusBadge.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-300';
+                btnPause.disabled = false;
+                btnStop.disabled = false;
+                labelPlay.textContent = 'Putar Ulang';
+            } else if (state === 'paused') {
+                isPaused = true;
+                statusBadge.textContent = 'Dijeda';
+                statusBadge.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300';
+                btnPause.disabled = true;
+                btnStop.disabled = false;
+                labelPlay.textContent = 'Lanjutkan';
+            } else {
+                isSpeaking = false;
+                isPaused = false;
+                statusBadge.textContent = 'Siap';
+                statusBadge.className = 'text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+                btnPause.disabled = true;
+                btnStop.disabled = true;
+                labelPlay.textContent = 'Putar';
+            }
+        }
+
+        function speakCurrentChunk() {
+            if (stopRequested) return;
+
+            if (currentChunkIndex >= chunks.length) {
+                setPlayerState('idle');
+                progressBar.style.width = '100%';
+                progressPercent.textContent = '100%';
+                sentenceProgressText.textContent = 'Pembacaan selesai';
+                showToast('Pembacaan selesai!', 'success');
+                return;
+            }
+
+            const text = chunks[currentChunkIndex];
+            const utterance = new SpeechSynthesisUtterance(text);
+
+            const selectedVoice = voices.find(v => v.name === voiceSelect.value);
+            if (selectedVoice) {
+                utterance.voice = selectedVoice;
+            }
+
+            utterance.rate = parseFloat(rateSlider.value);
+            utterance.pitch = parseFloat(pitchSlider.value);
+            utterance.volume = parseFloat(volumeSlider.value);
+
+            utterance.onstart = () => {
+                setPlayerState('playing');
+                updateHighlightUI(currentChunkIndex);
+            };
+
+            utterance.onend = () => {
+                if (stopRequested || isPaused) return;
+                currentChunkIndex++;
+                speakCurrentChunk();
+            };
+
+            utterance.onerror = (e) => {
+                if (stopRequested) return;
+                console.error('Speech error:', e);
+                if (e.error !== 'interrupted' && e.error !== 'canceled') {
+                    showToast('Terjadi kendala pada suara browser.', 'error');
+                    setPlayerState('idle');
+                }
+            };
+
+            synth.speak(utterance);
+        }
+
+        function stopSpeech() {
+            stopRequested = true;
+            if (synth) synth.cancel();
+            setPlayerState('idle');
+            progressBar.style.width = '0%';
+            progressPercent.textContent = '0%';
+            sentenceProgressText.textContent = 'Siap dibacakan';
+            currentChunkIndex = 0;
+            highlightCard.classList.add('hidden');
+        }
+
+        btnPlay.addEventListener('click', () => {
+            if (!synth) {
+                showToast('Browser Anda tidak mendukung fitur suara.', 'error');
+                return;
+            }
+
+            if (isPaused) {
+                synth.resume();
+                setPlayerState('playing');
+                return;
+            }
+
+            const text = getActiveText();
+            if (!text) {
+                showToast('Masukkan teks atau unggah dokumen terlebih dahulu.', 'warning');
+                return;
+            }
+
+            stopRequested = true;
+            synth.cancel();
+
+            chunks = splitTextIntoChunks(text);
+            currentChunkIndex = 0;
+            renderHighlightChunks();
+
+            setTimeout(() => {
+                stopRequested = false;
+                speakCurrentChunk();
+            }, 80);
+        });
+
+        btnPause.addEventListener('click', () => {
+            if (synth && isSpeaking && !isPaused) {
+                synth.pause();
+                setPlayerState('paused');
+            }
+        });
+
+        btnStop.addEventListener('click', () => {
+            stopSpeech();
+            showToast('Pembacaan dihentikan.', 'info');
+        });
+
+        // Hentikan suara saat halaman ditutup/dimuat ulang
+        window.addEventListener('beforeunload', () => {
+            if (synth) synth.cancel();
+        });
+    </script>
+</body>
+</html>
